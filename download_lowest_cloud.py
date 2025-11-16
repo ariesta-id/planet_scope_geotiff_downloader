@@ -5,6 +5,7 @@
 #     "python-dotenv",
 #     "requests",
 #     "geojson",
+#     "shapely",
 # ]
 # ///
 
@@ -19,11 +20,14 @@ import time
 from datetime import datetime
 from dotenv import load_dotenv
 import geojson
+from shapely.geometry import shape, Polygon, mapping
+from shapely.ops import unary_union
 
 
-def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output_dir=".", item_type="PSScene"):
+def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output_dir=".", item_type="PSScene", 
+                                      min_area_coverage=0.5, max_cloud_cover=0.5):
     """
-    Filter scenes by geojson and dates, then download the one with lowest cloud cover.
+    Filter scenes by geojson and dates, then download the one with lowest cloud cover that meets area coverage requirements.
     
     Args:
         geojson_file (str): Path to the geojson file defining the area of interest
@@ -31,6 +35,8 @@ def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output
         date_end (str): End date in YYYY-MM-DD format
         output_dir (str): Directory to save the downloaded image (default: current directory)
         item_type (str): Type of item to search for (default: PSScene)
+        min_area_coverage (float): Minimum required area coverage (0.0 to 1.0, default 0.5 = 50%)
+        max_cloud_cover (float): Maximum allowed cloud cover (0.0 to 1.0, default 0.5 = 50%)
 
     Returns:
         str: Path to the downloaded file or None if download failed
@@ -60,8 +66,14 @@ def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output
 
     # Extract the geometry from the geojson
     geometry = geojson_data['features'][0]['geometry']
+    
+    # Create a Shapely geometry from the ROI
+    roi_shape = shape(geometry)
+    roi_area = roi_shape.area
 
     print(f"Getting filtered scenes from {date_start} to {date_end} for the area from {geojson_file}...")
+    print(f"Minimum area coverage required: {min_area_coverage*100:.1f}%")
+    print(f"Maximum cloud cover allowed: {max_cloud_cover*100:.1f}%")
 
     # Define the search parameters
     search_endpoint = f"{URL}/quick-search"
@@ -114,16 +126,51 @@ def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output
             print("No scenes found matching the criteria.")
             return None
         
-        # Find the scene with the lowest cloud cover
+        # Filter scenes based on cloud cover and area coverage
         scenes = response_data.get('features', [])
-        lowest_cloud_scene = min(scenes, key=lambda x: float(x['properties']['cloud_cover']))
+        valid_scenes = []
         
-        scene_id = lowest_cloud_scene['id']
-        cloud_cover = lowest_cloud_scene['properties']['cloud_cover']
-        acquisition_date = lowest_cloud_scene['properties']['acquired']
+        for scene in scenes:
+            cloud_cover = float(scene['properties']['cloud_cover'])
+            
+            # Check max cloud cover constraint
+            if cloud_cover > max_cloud_cover:
+                continue
+            
+            # Calculate area coverage
+            scene_geometry = shape(scene['geometry'])
+            intersection = roi_shape.intersection(scene_geometry)
+            area_coverage = intersection.area / roi_area
+            
+            # Check min area coverage constraint
+            if area_coverage < min_area_coverage:
+                continue
+            
+            valid_scenes.append({
+                'scene': scene,
+                'cloud_cover': cloud_cover,
+                'area_coverage': area_coverage
+            })
         
-        print(f"Lowest cloud cover scene: {scene_id}")
+        if not valid_scenes:
+            print(f"No scenes found that meet both cloud cover (≤{max_cloud_cover*100:.1f}%) "
+                  f"and area coverage (≥{min_area_coverage*100:.1f}%) requirements.")
+            return None
+        
+        print(f"Found {len(valid_scenes)} scenes that meet the requirements.")
+        
+        # Find the scene with the lowest cloud cover among valid scenes
+        best_scene_data = min(valid_scenes, key=lambda x: x['cloud_cover'])
+        best_scene = best_scene_data['scene']
+        
+        scene_id = best_scene['id']
+        cloud_cover = best_scene['properties']['cloud_cover']
+        acquisition_date = best_scene['properties']['acquired']
+        area_coverage = best_scene_data['area_coverage']
+        
+        print(f"Best scene: {scene_id}")
         print(f"Cloud cover: {cloud_cover}")
+        print(f"Area coverage: {area_coverage:.2%}")
         print(f"Acquisition date: {acquisition_date}")
         
         # Get the assets for this scene
@@ -181,7 +228,7 @@ def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output
                                     if img_response.status_code == 200:
                                         # Create filename with scene ID, date, and cloud cover info
                                         file_ext = ".tif" if asset_type_to_activate == "ortho_analytic_4b_sr" else ".jpg"
-                                        filename = f"{output_dir}/planet_{scene_id}_{asset_type_to_activate}_cloud_{cloud_cover:.2f}{file_ext}"
+                                        filename = f"{output_dir}/planet_{scene_id}_{asset_type_to_activate}_cloud_{cloud_cover:.2f}_coverage_{area_coverage:.2f}{file_ext}"
                                         
                                         # Ensure output directory exists
                                         os.makedirs(output_dir, exist_ok=True)
@@ -238,7 +285,9 @@ if __name__ == "__main__":
         geojson_file="tnbnw_demo.geojson",
         date_start="2023-07-01",
         date_end="2023-07-31",
-        output_dir="."
+        output_dir=".",
+        min_area_coverage=0.5,  # Require at least 50% area coverage
+        max_cloud_cover=0.8       # Allow up to 80% cloud cover
     )
     
     if result:
