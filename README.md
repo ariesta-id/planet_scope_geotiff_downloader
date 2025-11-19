@@ -32,6 +32,7 @@ The script accepts the following parameters:
 - `date_start`: Start date in YYYY-MM-DD format
 - `date_end`: End date in YYYY-MM-DD format
 - `output_dir`: Directory to save the downloaded image (default: current directory)
+- `item_type`: Type of item to search for (default: PSScene)
 - `min_area_coverage`: Minimum required area coverage (0.0 to 1.0, default 1.0 = 100%)
 - `max_cloud_cover`: Maximum allowed cloud cover (0.0 to 1.0, default 0.5 = 50%)
 
@@ -48,3 +49,4 @@ This script uses the following Python packages (automatically managed by uv):
 - requests
 - geojson
 - shapely
+- pyyaml
