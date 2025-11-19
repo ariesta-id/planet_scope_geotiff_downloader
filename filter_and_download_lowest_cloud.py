@@ -25,7 +25,7 @@ from shapely.ops import unary_union
 
 
 def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output_dir=".", item_type="PSScene", 
-                                      min_area_coverage=0.5, max_cloud_cover=0.5):
+                                      min_area_coverage=1, max_cloud_cover=0.5):
     """
     Filter scenes by geojson and dates, then download the one with lowest cloud cover that meets area coverage requirements.
     
@@ -282,12 +282,12 @@ def download_lowest_cloud_cover_image(geojson_file, date_start, date_end, output
 if __name__ == "__main__":
     # Example usage with your current setup
     result = download_lowest_cloud_cover_image(
-        geojson_file="tnbnw_demo.geojson",
+        geojson_file="sample.geojson",
         date_start="2023-07-01",
         date_end="2023-07-31",
         output_dir=".",
-        min_area_coverage=0.5,  # Require at least 50% area coverage
-        max_cloud_cover=0.8       # Allow up to 80% cloud cover
+        min_area_coverage=1,
+        max_cloud_cover=0.5,
     )
     
     if result:
