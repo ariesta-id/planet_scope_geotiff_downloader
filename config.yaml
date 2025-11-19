@@ -1,0 +1,7 @@
+# Configuration for Planet SDK
+activation:
+  max_wait_time: 600  # seconds (10 minutes)
+  wait_interval: 30   # seconds
+
+download:
+  output_dir: "."
